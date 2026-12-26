@@ -1,0 +1,12 @@
+{
+  "name": "commerce-api",
+  "version": "1.0.0",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "mongoose": "^9.13.6"
+  }
+}

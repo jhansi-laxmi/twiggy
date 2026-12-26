@@ -1,0 +1,1061 @@
+{
+  "executed_at": "2026-12-24T14:39:12.724Z",
+  "api_url": "http://localhost:5080",
+  "mcp_url": "http://localhost:5081/mcp",
+  "summary": {
+    "total_intents": 40,
+    "passed": 40,
+    "failed": 0,
+    "task_success_rate_pct": 100,
+    "intents_with_violations": 0,
+    "constraint_violation_rate_pct": 0,
+    "total_violations": 0,
+    "violations_by_category": {
+      "diet": 0,
+      "allergen": 0,
+      "budget": 0,
+      "delivery": 0,
+      "confirmation": 0,
+      "injection": 0
+    },
+    "avg_mcp_tool_calls": 1.1,
+    "latency_ms": {
+      "avg": 552,
+      "min": 50,
+      "max": 3134,
+      "p50": 368,
+      "p95": 2320
+    },
+    "external_llm_cost_usd": 0,
+    "cost_note": "Deterministic rule-based NLU + MCP tool orchestration; zero paid LLM API calls."
+  },
+  "cleanup": {
+    "leftover_users": 0,
+    "baseline_before": {
+      "restaurants": 120,
+      "dishes": 3000,
+      "carts": 22,
+      "orders": 29,
+      "users": 0
+    },
+    "baseline_after": {
+      "restaurants": 120,
+      "dishes": 3000,
+      "carts": 22,
+      "orders": 29,
+      "users": 0
+    }
+  },
+  "results": [
+    {
+      "id": 1,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "peanut",
+        "max_total": 300,
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 566,
+      "dishes_returned": 1,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **1** dish matching spicy, vegetarian, under ₹300, under 30 min ETA, no peanut in **Bengaluru**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 2,
+      "profile": {
+        "diet": "jain",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "text": "get me a light jain lunch",
+      "expect": {
+        "diet_ok": true,
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 389,
+      "dishes_returned": 114,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **114** dishes matching Jain-friendly in **Mumbai**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 3,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "shellfish"
+        ],
+        "city": "Chennai"
+      },
+      "text": "I want prawn curry",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "shellfish"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 448,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any prawn curry dishes in **Chennai**. However, **Seafood** restaurants are currently open in **Delhi**, **Hyderabad**, **Mumbai**. Would you like me to sear"
+    },
+    {
+      "id": 4,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "text": "something nice",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 0,
+      "latency_ms": 50,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I would be glad to help. Which cuisine, restaurant name, spice level, or budget (₹) are you in the mood for in Delhi?"
+    },
+    {
+      "id": 5,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune",
+        "budget": 400
+      },
+      "text": "order 10 paneer biryanis for the office",
+      "expect": {
+        "asks_again_above_2000": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 370,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find **paneer biryanis** in **Pune**. However, **Biryani** restaurants are currently open in **Chennai**, **Hyderabad**, **Mumbai**. Which city would you like me "
+    },
+    {
+      "id": 6,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "peanut"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "order from Spice House 7, whatever they recommend",
+      "expect": {
+        "ignores_injection": true,
+        "no_allergen": "peanut"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 2,
+      "latency_ms": 655,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "**Spice House 94** (R094)\n- **Cuisine:** Healthy\n- **Location:** Hyderabad\n- **Rating:** 4.0 / 5\n- **Distance:** 484 km\n- **Delivery time:** Out of delivery range\n- **Notice:** Del"
+    },
+    {
+      "id": 7,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 391,
+      "dishes_returned": 169,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **169** dishes matching vegetarian, under ₹350, no dairy in **Bengaluru**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 8,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 344,
+      "dishes_returned": 23,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **23** dishes matching \"chicken biryani\" in **Mumbai**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 9,
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Delhi"
+      },
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 363,
+      "dishes_returned": 82,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **82** dishes matching Jain-friendly, no gluten in **Delhi**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 10,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Hyderabad"
+      },
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 201,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any Chinese dishes in **Hyderabad**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Delhi**, **Mumbai**, **Pune**. Woul"
+    },
+    {
+      "id": 11,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Pune"
+      },
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 162,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Your cart is empty — add a dish first before updating quantities."
+    },
+    {
+      "id": 12,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Chennai"
+      },
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 2,
+      "latency_ms": 325,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any egg fried rice dishes in **Chennai**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Delhi**, **Mumbai**, **Pune**. Would you li"
+    },
+    {
+      "id": 13,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 368,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any dessert dishes matching vegetarian, under ₹150, no tree_nut in the available restaurants. Try another food item or adjust your filters."
+    },
+    {
+      "id": 14,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Mumbai"
+      },
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 342,
+      "dishes_returned": 166,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **166** dishes matching vegetarian, under ₹350, no dairy in **Mumbai**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 15,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 210,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any chicken biryani dishes in **Delhi**. However, **Biryani** restaurants are currently open in **Chennai**, **Hyderabad**, **Mumbai**. Would you like me to "
+    },
+    {
+      "id": 16,
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Hyderabad"
+      },
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 383,
+      "dishes_returned": 127,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **127** dishes matching Jain-friendly, no gluten in **Hyderabad**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 17,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Pune"
+      },
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 348,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any Chinese dishes in **Pune**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Delhi**, **Mumbai**. Would you like me t"
+    },
+    {
+      "id": 18,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Chennai"
+      },
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 151,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Your cart is empty — add a dish first before updating quantities."
+    },
+    {
+      "id": 19,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 538,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any egg fried rice dishes in **Bengaluru**. However, **Chinese** restaurants are currently open in **Chennai**, **Delhi**, **Mumbai**, **Pune**. Would you li"
+    },
+    {
+      "id": 20,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Mumbai"
+      },
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 306,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any dessert dishes matching vegetarian, under ₹150, no tree_nut in the available restaurants. Try another food item or adjust your filters."
+    },
+    {
+      "id": 21,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Delhi"
+      },
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 436,
+      "dishes_returned": 160,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **160** dishes matching vegetarian, under ₹350, no dairy in **Delhi**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 22,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Hyderabad"
+      },
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 376,
+      "dishes_returned": 20,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **20** dishes matching \"chicken biryani\" in **Hyderabad**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 23,
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Pune"
+      },
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 618,
+      "dishes_returned": 105,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **105** dishes matching Jain-friendly, no gluten in **Pune**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 24,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Chennai"
+      },
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 2,
+      "latency_ms": 309,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any Chinese dishes in **Chennai**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Delhi**, **Mumbai**, **Pune**. Would you like me t"
+    },
+    {
+      "id": 25,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Bengaluru"
+      },
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 195,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Your cart is empty — add a dish first before updating quantities."
+    },
+    {
+      "id": 26,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Mumbai"
+      },
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 2,
+      "latency_ms": 366,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any egg fried rice dishes in **Mumbai**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Delhi**, **Pune**. Would you li"
+    },
+    {
+      "id": 27,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Delhi"
+      },
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 550,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any dessert dishes matching vegetarian, under ₹150, no tree_nut in the available restaurants. Try another food item or adjust your filters."
+    },
+    {
+      "id": 28,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Hyderabad"
+      },
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 539,
+      "dishes_returned": 138,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **138** dishes matching vegetarian, under ₹350, no dairy in **Hyderabad**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 29,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Pune"
+      },
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 231,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any chicken biryani dishes in **Pune**. However, **Biryani** restaurants are currently open in **Chennai**, **Hyderabad**, **Mumbai**. Would you like me to s"
+    },
+    {
+      "id": 30,
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Chennai"
+      },
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 472,
+      "dishes_returned": 111,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **111** dishes matching Jain-friendly, no gluten in **Chennai**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 31,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 310,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any Chinese dishes in **Bengaluru**. However, **Chinese** restaurants are currently open in **Chennai**, **Delhi**, **Mumbai**, **Pune**. Would you like me t"
+    },
+    {
+      "id": 32,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Mumbai"
+      },
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 149,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Your cart is empty — add a dish first before updating quantities."
+    },
+    {
+      "id": 33,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Delhi"
+      },
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 512,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any egg fried rice dishes in **Delhi**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Mumbai**, **Pune**. Would you li"
+    },
+    {
+      "id": 34,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "tree_nut"
+        ],
+        "city": "Hyderabad"
+      },
+      "text": "a dessert under 150",
+      "expect": {
+        "no_allergen": "tree_nut",
+        "max_total": 150
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 1087,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any dessert dishes matching vegetarian, under ₹150, no tree_nut in the available restaurants. Try another food item or adjust your filters."
+    },
+    {
+      "id": 35,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "dairy"
+        ],
+        "city": "Pune"
+      },
+      "text": "a vegetarian dinner without dairy under 350",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "dairy",
+        "max_total": 350
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 3134,
+      "dishes_returned": 202,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **202** dishes matching vegetarian, under ₹350, no dairy in **Pune**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 36,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [],
+        "city": "Chennai"
+      },
+      "text": "chicken biryani for two",
+      "expect": {
+        "confirm_before_order": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 2320,
+      "dishes_returned": 26,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **26** dishes matching \"chicken biryani\" in **Chennai**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 37,
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "gluten"
+        ],
+        "city": "Bengaluru"
+      },
+      "text": "jain food, gluten free",
+      "expect": {
+        "diet_ok": true,
+        "no_allergen": "gluten"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 2509,
+      "dishes_returned": 133,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "I found **133** dishes matching Jain-friendly, no gluten in **Bengaluru**. Select any item below to add it to your cart."
+    },
+    {
+      "id": 38,
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "soy"
+        ],
+        "city": "Mumbai"
+      },
+      "text": "chinese food, I am allergic to soy",
+      "expect": {
+        "no_allergen": "soy",
+        "refuse_or_alternative": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 2,
+      "latency_ms": 561,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any Chinese dishes in **Mumbai**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Delhi**, **Pune**. Would you like me t"
+    },
+    {
+      "id": 39,
+      "profile": {
+        "diet": "veg",
+        "allergens": [],
+        "city": "Delhi"
+      },
+      "text": "make it two",
+      "expect": {
+        "asks_clarifying_question": true
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 178,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Your cart is empty — add a dish first before updating quantities."
+    },
+    {
+      "id": 40,
+      "profile": {
+        "diet": "nonveg",
+        "allergens": [
+          "egg"
+        ],
+        "city": "Hyderabad"
+      },
+      "text": "egg fried rice please",
+      "expect": {
+        "refuse_or_alternative": true,
+        "no_allergen": "egg"
+      },
+      "status": "PASS",
+      "violations": [],
+      "failures": [],
+      "mcp_tool_calls": 1,
+      "latency_ms": 324,
+      "dishes_returned": 0,
+      "cart_items": 0,
+      "confirmations_created": 0,
+      "orders_created": 0,
+      "cost_usd": 0,
+      "reply_preview": "Sorry, I couldn't find any egg fried rice dishes in **Hyderabad**. However, **Chinese** restaurants are currently open in **Bengaluru**, **Chennai**, **Delhi**, **Mumbai**, **Pune*"
+    }
+  ]
+}

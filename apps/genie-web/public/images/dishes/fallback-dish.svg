@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#F3F0EA"/>
+  <circle cx="400" cy="285" r="118" fill="none" stroke="#D6D0C4" stroke-width="6"/>
+  <circle cx="400" cy="285" r="82" fill="#FAF9F6" stroke="#DFD9CE" stroke-width="3"/>
+  <line x1="230" y1="215" x2="230" y2="355" stroke="#CFC8BA" stroke-width="5" stroke-linecap="round"/>
+  <path d="M220 215 v45 M230 215 v45 M240 215 v45" stroke="#CFC8BA" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M570 215 c-14 0 -18 32 -18 65 h18 v75" fill="none" stroke="#CFC8BA" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="400" y="458" text-anchor="middle" font-family="Georgia, serif" font-size="22" fill="#78716C">Image unavailable</text>
+</svg>
