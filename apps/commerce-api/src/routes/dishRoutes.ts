@@ -338,4 +338,57 @@ router.get("/search", async (req, res) => {
   }
 });
 
+// GET /api/dishes/:dishId — authoritative single-dish lookup with parent restaurant metadata.
+// Placed after /search so /api/dishes/search is never shadowed.
+router.get("/:dishId", async (req, res) => {
+  try {
+    const rawId = typeof req.params.dishId === "string" ? req.params.dishId.trim() : "";
+    if (!rawId || rawId.length > 64 || !/^[A-Za-z0-9_-]+$/.test(rawId)) {
+      return res.status(400).json({
+        success: false,
+        message: "A valid dish ID is required."
+      });
+    }
+
+    const normalizedId = rawId.toUpperCase();
+    const dish =
+      (await Dish.findOne({ id: normalizedId }).maxTimeMS(5000).lean()) ||
+      (normalizedId !== rawId
+        ? await Dish.findOne({ id: rawId }).maxTimeMS(5000).lean()
+        : null);
+
+    if (!dish) {
+      return res.status(404).json({
+        success: false,
+        message: "Dish not found"
+      });
+    }
+
+    const restaurant = await Restaurant.findOne({ id: dish.restaurant_id })
+      .maxTimeMS(5000)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      dish: {
+        ...dish,
+        ...(restaurant
+          ? {
+              restaurantName: restaurant.name,
+              cuisine: restaurant.cuisine,
+              is_open: restaurant.is_open
+            }
+          : {})
+      },
+      restaurant: restaurant || null
+    });
+  } catch (error) {
+    console.error("Dish lookup error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load dish details"
+    });
+  }
+});
+
 export default router;

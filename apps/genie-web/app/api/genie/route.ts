@@ -3,6 +3,7 @@ import {
   callMcpTool,
   callMcpToolCached,
   mapWithConcurrency,
+  resolveMcpTimeoutMs,
 } from "@/lib/mcpClient";
 import {
   DEFAULT_PREP_MINUTES,
@@ -1616,6 +1617,12 @@ export async function POST(req: NextRequest) {
             authProfile,
             fallbackCity: city,
             prevContext,
+            activeRestaurantId,
+            lastRestaurantIds: prevContext.lastRestaurantIds,
+            preferredCity: prevContext.city || city,
+            loadRestaurants: () => loadRestaurantsCached(),
+            matchRestaurantsByName,
+            shouldAutoSelectRestaurant,
           });
           reply = locRes.reply;
           authProfile = locRes.updatedProfile;
@@ -3849,33 +3856,138 @@ export async function POST(req: NextRequest) {
             }
           };
 
+          const fetchDishByIdAuthoritative = async (
+            dishId: string
+          ): Promise<
+            | { status: "found"; dish: Dish }
+            | { status: "not_found" }
+            | { status: "unavailable" }
+          > => {
+            try {
+              const res = await fetch(
+                `${COMMERCE_API_URL}/api/dishes/${encodeURIComponent(dishId.toUpperCase())}`,
+                {
+                  method: "GET",
+                  cache: "no-store",
+                  signal: AbortSignal.timeout(resolveMcpTimeoutMs()),
+                }
+              );
+              if (res.status === 404) {
+                const errData = (await res.json().catch(() => null)) as {
+                  success?: boolean;
+                  message?: string;
+                } | null;
+                // Only treat 404 as authoritative "dish does not exist" when Commerce API returns its
+                // explicit JSON error; a generic 404 (older deployment without this route) falls back safely.
+                if (
+                  errData &&
+                  errData.success === false &&
+                  typeof errData.message === "string" &&
+                  /dish not found/i.test(errData.message)
+                ) {
+                  return { status: "not_found" };
+                }
+                return { status: "unavailable" };
+              }
+              if (!res.ok) return { status: "unavailable" };
+              const data = (await res.json().catch(() => ({}))) as {
+                success?: boolean;
+                dish?: Dish;
+              };
+              if (
+                data.success &&
+                data.dish &&
+                typeof data.dish.id === "string" &&
+                data.dish.id.toUpperCase() === dishId.toUpperCase()
+              ) {
+                return { status: "found", dish: data.dish };
+              }
+              return { status: "unavailable" };
+            } catch {
+              return { status: "unavailable" };
+            }
+          };
+
           const addValidatedDish = async (
             dishId: string,
             qty: number,
             knownDish?: Dish | null,
-            replaceOldDishId?: string
+            replaceOldDishId?: string,
+            hintText?: string
           ): Promise<string> => {
-            const checkRestId =
-              knownDish?.restaurant_id ||
-              activeRestaurantId ||
-              prevContext.lastRestaurantIds?.[0];
             let targetDish: Dish | null = knownDish || null;
+            let resolvedCandidateRestId: string | undefined = knownDish?.restaurant_id;
             let unknownWarn: string | undefined;
 
-            if (!targetDish && checkRestId) {
-              try {
-                // Fresh uncached menu read before adding to cart.
-                const menuCheck = await callMcpTool<{ dishes?: Dish[] }>(
-                  "get_menu",
-                  { restaurant_id: checkRestId },
-                  { timeoutMs: 3000, authToken }
-                );
-                targetDish =
-                  menuCheck.data.dishes?.find(
-                    (d) => d.id.toUpperCase() === dishId.toUpperCase()
-                  ) || null;
-              } catch {
-                targetDish = null;
+            // 1. Resolve authoritatively by dish ID via Commerce API first so adding an explicit
+            // dish ID (e.g., D0093) works even when no restaurant menu is open or another restaurant is active.
+            if (!targetDish) {
+              const direct = await fetchDishByIdAuthoritative(dishId);
+              if (direct.status === "found") {
+                targetDish = direct.dish;
+                resolvedCandidateRestId = direct.dish.restaurant_id;
+              } else if (direct.status === "not_found") {
+                return `I did **not** add \`${dishId}\` because I couldn't find that dish in the menu catalog.${
+                  replaceOldDishId ? " Your existing cart item was left untouched." : ""
+                }`;
+              }
+            }
+
+            // 2. Fallback: resolve candidate restaurant(s) from hint text (ID or name) and session context,
+            // then read their menus via MCP using the configured timeout (no brittle 3s cutoff).
+            if (!targetDish) {
+              const candidateRestIds: string[] = [];
+              const pushCand = (rid?: string) => {
+                if (!rid) return;
+                const up = rid.trim().toUpperCase();
+                if (up && !candidateRestIds.includes(up)) candidateRestIds.push(up);
+              };
+
+              pushCand(knownDish?.restaurant_id);
+              const explicitRestIdMatch = hintText?.match(/\b(R\d{3,4})\b/i);
+              if (explicitRestIdMatch) pushCand(explicitRestIdMatch[1]);
+
+              if (hintText) {
+                try {
+                  const allRests = await loadRestaurantsCached();
+                  const namedMatches = matchRestaurantsByName(
+                    allRests,
+                    hintText,
+                    prevContext.city || city,
+                    activeRestaurantId ? [activeRestaurantId] : prevContext.lastRestaurantIds
+                  );
+                  for (const m of namedMatches.slice(0, 2)) pushCand(m.id);
+                } catch {
+                  // Continue to session-context candidates if restaurant catalog load fails.
+                }
+              }
+
+              pushCand(activeRestaurantId);
+              for (const rid of (prevContext.lastRestaurantIds || []).slice(0, 3)) {
+                pushCand(rid);
+              }
+              resolvedCandidateRestId = resolvedCandidateRestId || candidateRestIds[0];
+
+              for (const rid of candidateRestIds) {
+                try {
+                  // Fresh uncached menu read before adding to cart.
+                  const menuCheck = await callMcpTool<{ dishes?: Dish[] }>(
+                    "get_menu",
+                    { restaurant_id: rid },
+                    { authToken }
+                  );
+                  const found =
+                    menuCheck.data.dishes?.find(
+                      (d) => d.id.toUpperCase() === dishId.toUpperCase()
+                    ) || null;
+                  if (found) {
+                    targetDish = found;
+                    resolvedCandidateRestId = found.restaurant_id || rid;
+                    break;
+                  }
+                } catch {
+                  // Try next candidate restaurant safely.
+                }
               }
             }
 
@@ -3897,7 +4009,10 @@ export async function POST(req: NextRequest) {
               unknownWarn = safety.unknownAllergenWarning;
             } else if (hasActiveRestrictions) {
               // M5 [2d] fix: never add an unverified dish blindly when dietary/allergen restrictions are active.
-              return `I did **not** add \`${dishId}\` because I couldn't verify its dietary and allergen metadata right now. Open its restaurant menu first (e.g., **"Menu for R001"**) so I can check it safely before adding.${
+              const menuHint = resolvedCandidateRestId
+                ? ` Try again in a moment or open **Menu for ${resolvedCandidateRestId}** so I can verify it safely before adding.`
+                : " Please try again in a moment so I can verify it safely before adding.";
+              return `I did **not** add \`${dishId}\` because I couldn't retrieve and verify its dietary and allergen metadata right now.${menuHint}${
                 replaceOldDishId ? " Your existing cart item was left untouched." : ""
               }`;
             }
@@ -4374,7 +4489,8 @@ export async function POST(req: NextRequest) {
                 effectiveAction.explicitDishId,
                 qty,
                 null,
-                replaceTarget
+                replaceTarget,
+                effectiveAction.dishQuery || message
               );
             } else if (effectiveAction.ordinalRaw) {
               const lastIds = prevContext.lastDishIds || [];

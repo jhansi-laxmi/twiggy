@@ -565,7 +565,10 @@ export function analyzeUserMessage(
         ? "mixed"
         : "en",
       intent: "set_delivery_location",
-      confidence: deliveryCmd.status === "valid" ? 0.96 : 0.85,
+      confidence:
+        deliveryCmd.status === "valid" || deliveryCmd.status === "relative"
+          ? 0.96
+          : 0.85,
       confidenceBand: "high",
       dishTokens: [],
       foodItems: [],
@@ -576,7 +579,9 @@ export function analyzeUserMessage(
       ambiguities: [],
       interpretationNotice: null,
       clarificationQuestion:
-        deliveryCmd.status === "valid" ? null : deliveryCmd.message,
+        deliveryCmd.status === "valid" || deliveryCmd.status === "relative"
+          ? null
+          : deliveryCmd.message,
       parsedIntent: parseFoodIntent("", fallbackCity),
       cartAction: { type: "none" },
     };

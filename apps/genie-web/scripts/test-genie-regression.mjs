@@ -98,6 +98,8 @@ const geocoding = req(path.join(tmpDir, "lib/geocoding.js"));
 const orderTracking = req(path.join(tmpDir, "lib/orderTracking.js"));
 const mcpClient = req(path.join(tmpDir, "lib/mcpClient.js"));
 const queryMatcher = req(path.join(tmpDir, "lib/queryMatcher.js"));
+const deliveryLocation = req(path.join(tmpDir, "lib/deliveryLocation.js"));
+const locationHandler = req(path.join(tmpDir, "lib/genie/handlers/locationHandler.js"));
 const conversationContext = req(path.join(tmpDir, "lib/conversationContext.js"));
 const genieRoute = req(path.join(tmpDir, "app/api/genie/route.js"));
 
@@ -111,6 +113,9 @@ let peakMcpConcurrency = 0;
 let mockDelayMs = 0;
 let mockPlaceOrderError = null;
 let mockDishSearch404 = false;
+let mockDishByIdStatus = null;
+let mockMenuFailForRest = new Set();
+let dishByIdCalls = [];
 let mockUserProfile = { id: "u1", diet: "nonveg", allergens: [], city: "Bengaluru", budget: 1000 };
 let mockProfileFailure = false;
 let mockProfilePatchFailure = false;
@@ -133,6 +138,9 @@ function resetMocks() {
   mockDelayMs = 0;
   mockPlaceOrderError = null;
   mockDishSearch404 = false;
+  mockDishByIdStatus = null;
+  mockMenuFailForRest = new Set();
+  dishByIdCalls = [];
   confirmations.clear();
   clearCartConfirmations.clear();
   clearCartCancelCalls = [];
@@ -183,6 +191,44 @@ globalThis.fetch = async (url, init = {}) => {
         restaurants: openRests,
         dishes: matchedDishes,
         other_cities_with_cuisine: [],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  // Mock Commerce API authoritative single-dish lookup GET /api/dishes/:dishId
+  if (/\/api\/dishes\/[^/?#]+/.test(urlStr) && !urlStr.includes("/api/dishes/search")) {
+    const reqId = decodeURIComponent(new URL(urlStr).pathname.split("/").pop() || "").toUpperCase();
+    dishByIdCalls.push(reqId);
+    if (mockDishByIdStatus) {
+      return new Response(
+        JSON.stringify({ success: false, message: `Mock error ${mockDishByIdStatus}` }),
+        { status: mockDishByIdStatus, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    let found = null;
+    for (const customList of customDishesByRest.values()) {
+      found = customList.find((d) => d.id.toUpperCase() === reqId) || null;
+      if (found) break;
+    }
+    if (!found) {
+      found = DISHES.find((d) => d.id.toUpperCase() === reqId) || null;
+    }
+    if (!found) {
+      return new Response(JSON.stringify({ success: false, message: "Dish not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const rest = RESTAURANTS.find((r) => r.id === found.restaurant_id) || null;
+    return new Response(
+      JSON.stringify({
+        success: true,
+        dish: {
+          ...found,
+          ...(rest ? { restaurantName: rest.name, cuisine: rest.cuisine, is_open: rest.is_open } : {}),
+        },
+        restaurant: rest,
       }),
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
@@ -420,7 +466,10 @@ globalThis.fetch = async (url, init = {}) => {
         const rest = RESTAURANTS.find(
           (r) => r.id.toUpperCase() === String(args.restaurant_id || "").toUpperCase()
         );
-        if (!rest) {
+        if (rest && mockMenuFailForRest.has(rest.id.toUpperCase())) {
+          isError = true;
+          payload = { success: false, message: "Service temporarily unavailable" };
+        } else if (!rest) {
           isError = true;
           payload = { success: false, message: "Restaurant not found" };
         } else {
@@ -1142,6 +1191,9 @@ async function run() {
     // 2. Verify fast single-pass path uses 0 get_menu calls on a cold cache query (Delhi)
     resetMocks();
     mockDishSearch404 = false;
+  mockDishByIdStatus = null;
+  mockMenuFailForRest = new Set();
+  dishByIdCalls = [];
     const res = await callGenie({
       message: "peanut-free dishes in Delhi",
       userId: "u1",
@@ -3701,6 +3753,274 @@ async function run() {
     assert.ok(anotherRes.done.dishes.every((d) => d.id !== "D9902"), "Peanut dosa must remain excluded");
     assert.ok(anotherRes.done.dishes.every((d) => d.restaurant_id !== "R072"));
     assert.ok(anotherRes.done.dishes.every((d) => d.estimated_eta_minutes <= 20));
+  });
+
+  await test("Relative Delivery Location: 2 km north/south/east/west, custom distances, missing coords/direction, ambiguous restaurant & PATCH payload", async () => {
+    const refLat = 19.001;
+    const refLng = 72.92769;
+
+    // 1. Exact prompt example: 2 km north of (19.00100, 72.92769) ≈ (19.01897, 72.92769)
+    const north = deliveryLocation.computeOffsetCoordinates(refLat, refLng, 2, "north");
+    assert.ok(north);
+    assert.ok(Math.abs(north.lat - 19.01897) < 0.0001, `Expected ~19.01897, got ${north.lat}`);
+    assert.ok(Math.abs(north.lng - refLng) < 0.00001, `Expected ${refLng}, got ${north.lng}`);
+
+    const south = deliveryLocation.computeOffsetCoordinates(refLat, refLng, 2, "south");
+    assert.ok(south && south.lat < refLat && Math.abs(south.lng - refLng) < 0.00001);
+
+    const east = deliveryLocation.computeOffsetCoordinates(refLat, refLng, 2, "east");
+    assert.ok(east && east.lng > refLng && Math.abs(east.lat - refLat) < 0.0001);
+
+    const west = deliveryLocation.computeOffsetCoordinates(refLat, refLng, 2, "west");
+    assert.ok(west && west.lng < refLng && Math.abs(west.lat - refLat) < 0.0001);
+
+    // 2. Different distances (5 km, 500 m)
+    const fiveKmNorth = deliveryLocation.computeOffsetCoordinates(refLat, refLng, 5, "north");
+    assert.ok(fiveKmNorth && fiveKmNorth.lat > north.lat);
+    const parsedMeters = deliveryLocation.parseSetDeliveryLocationCommand(
+      "Update my delivery address 500 m east of R031"
+    );
+    assert.equal(parsedMeters.matched, true);
+    assert.equal(parsedMeters.status, "relative");
+    assert.equal(parsedMeters.distanceKm, 0.5);
+    assert.equal(parsedMeters.direction, "east");
+    assert.equal(parsedMeters.referenceRestaurantId, "R031");
+
+    // 3. Missing direction -> asks for direction, NEVER asks for raw lat/lng
+    const noDir = deliveryLocation.parseSetDeliveryLocationCommand(
+      "Update my delivery address 2 km from this restaurant"
+    );
+    assert.equal(noDir.matched, true);
+    assert.equal(noDir.status, "missing");
+    assert.match(noDir.message, /north.*south.*east.*west/i);
+    assert.doesNotMatch(noDir.message, /latitude/i);
+
+    // 4. Missing reference coordinates -> honest error, zero PATCH calls
+    let patchCount = 0;
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith("/api/auth/me") && init?.method === "PATCH") {
+        patchCount += 1;
+      }
+      return savedFetch(url, init);
+    };
+    try {
+      const noCoordRes = await locationHandler.handleSetDeliveryLocation({
+        cmd: { matched: true, status: "relative", distanceKm: 2, direction: "north", useActiveRestaurant: true },
+        commerceApiUrl: "http://localhost:5000",
+        authToken: "t",
+        authProfile: { id: "u1", diet: "veg", allergens: [], city: "Mumbai" },
+        fallbackCity: "Mumbai",
+        prevContext: { city: "Mumbai" },
+        activeRestaurantId: "R999",
+        loadRestaurants: async () => [
+          { id: "R999", name: "No Coords Cafe", city: "Mumbai", cuisine: "Indian", lat: NaN, lng: NaN, is_open: true },
+        ],
+      });
+      assert.equal(noCoordRes.savedCoords, null);
+      assert.match(noCoordRes.reply, /unavailable/i);
+      assert.equal(patchCount, 0);
+
+      // 5. Ambiguous restaurant (multiple lastRestaurantIds, no activeRestaurantId) -> clarifies, zero PATCH
+      const ambigRes = await locationHandler.handleSetDeliveryLocation({
+        cmd: { matched: true, status: "relative", distanceKm: 2, direction: "north", useActiveRestaurant: true },
+        commerceApiUrl: "http://localhost:5000",
+        authToken: "t",
+        authProfile: { id: "u1", diet: "veg", allergens: [], city: "Mumbai" },
+        fallbackCity: "Mumbai",
+        prevContext: { city: "Mumbai" },
+        lastRestaurantIds: ["R001", "R002"],
+        loadRestaurants: async () => RESTAURANTS,
+      });
+      assert.equal(ambigRes.savedCoords, null);
+      assert.equal(ambigRes.nextContext.pendingAction, "clarify_request");
+      assert.match(ambigRes.reply, /Which restaurant/i);
+      assert.equal(patchCount, 0);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+
+    // 6. End-to-end route: "Update my delivery address 2 km north of this restaurant" with activeRestaurantId
+    // passes BOTH delivery_lat and delivery_lng (no user_id!) to PATCH /api/auth/me
+    const refRest = RESTAURANTS.find((r) => r.id === "R031");
+    assert.ok(refRest);
+    profilePatchCalls = [];
+    const relRes = await callGenie({
+      message: "Update my delivery address 2 km north of this restaurant",
+      userId: "u1",
+      city: refRest.city,
+      deliveryAddress: refRest.city,
+      activeRestaurantId: refRest.id,
+      conversationContext: { city: refRest.city, activeRestaurantId: refRest.id },
+    });
+    assert.equal(relRes.status, 200);
+    assert.equal(profilePatchCalls.length, 1, "Expected exactly 1 PATCH /api/auth/me call");
+    const body = profilePatchCalls[0].body;
+    assert.equal(body.user_id, undefined, "Never send user_id in PATCH /api/auth/me");
+    const expected = deliveryLocation.computeOffsetCoordinates(refRest.lat, refRest.lng, 2, "north");
+    assert.ok(Math.abs(body.delivery_lat - expected.lat) < 1e-6);
+    assert.ok(Math.abs(body.delivery_lng - expected.lng) < 1e-6);
+    assert.match(relRes.done.message, /2 km north/i);
+    assert.doesNotMatch(relRes.done.message, /Please provide both/i);
+  });
+
+  await test("Exact two-turn selected-restaurant conversation: 'Update my delivery address 2 km north of this restaurant.'", async () => {
+    const refRest = RESTAURANTS.find((r) => r.id === "R031");
+    assert.ok(refRest, "Reference restaurant R031 must exist in dataset");
+    const exactMessage = "Update my delivery address 2 km north of this restaurant.";
+
+    // Verify parser & NLU classification on the exact sentence (with trailing period)
+    const parsed = deliveryLocation.parseSetDeliveryLocationCommand(exactMessage);
+    assert.deepEqual(parsed, {
+      matched: true,
+      status: "relative",
+      distanceKm: 2,
+      direction: "north",
+      useActiveRestaurant: true,
+    });
+
+    // Turn 1: User selects the restaurant by asking for its location
+    const turn1 = await callGenie({
+      message: `Show exact location of ${refRest.name}`,
+      userId: "u1",
+      city: refRest.city,
+      deliveryAddress: refRest.city,
+      conversationContext: { city: refRest.city },
+    });
+    assert.equal(turn1.status, 200);
+    assert.equal(turn1.done.activeRestaurant?.id, refRest.id);
+    assert.equal(turn1.done.context?.activeRestaurantId, refRest.id);
+    assert.deepEqual(turn1.done.context?.lastRestaurantIds, [refRest.id]);
+
+    // Turn 2a: Exact sentence WITH selected activeRestaurantId + Turn 1 context
+    profilePatchCalls = [];
+    const expected = deliveryLocation.computeOffsetCoordinates(refRest.lat, refRest.lng, 2, "north");
+    assert.ok(expected);
+    const turn2 = await callGenie({
+      message: exactMessage,
+      userId: "u1",
+      city: refRest.city,
+      deliveryAddress: refRest.city,
+      activeRestaurantId: turn1.done.activeRestaurant.id,
+      conversationContext: turn1.done.context,
+    });
+    assert.equal(turn2.status, 200);
+    assert.doesNotMatch(turn2.done.message, /only received one coordinate/i);
+    assert.doesNotMatch(turn2.done.message, /Please provide both/i);
+    assert.equal(profilePatchCalls.length, 1, "Expected 1 authenticated PATCH /api/auth/me call");
+    assert.equal(profilePatchCalls[0].auth, "Bearer mock-m1-test-token");
+    assert.equal(profilePatchCalls[0].body.user_id, undefined, "Never send user_id in PATCH /api/auth/me");
+    assert.ok(Math.abs(profilePatchCalls[0].body.delivery_lat - expected.lat) < 1e-6);
+    assert.ok(Math.abs(profilePatchCalls[0].body.delivery_lng - expected.lng) < 1e-6);
+
+    // Turn 2b: Same exact sentence relying solely on context.activeRestaurantId + lastRestaurantIds
+    profilePatchCalls = [];
+    const turn2CtxOnly = await callGenie({
+      message: exactMessage,
+      userId: "u1",
+      city: refRest.city,
+      deliveryAddress: refRest.city,
+      conversationContext: turn1.done.context,
+    });
+    assert.equal(turn2CtxOnly.status, 200);
+    assert.doesNotMatch(turn2CtxOnly.done.message, /only received one coordinate/i);
+    assert.equal(profilePatchCalls.length, 1, "Expected 1 authenticated PATCH /api/auth/me call via context");
+    assert.equal(profilePatchCalls[0].auth, "Bearer mock-m1-test-token");
+    assert.equal(profilePatchCalls[0].body.user_id, undefined);
+    assert.ok(Math.abs(profilePatchCalls[0].body.delivery_lat - expected.lat) < 1e-6);
+    assert.ok(Math.abs(profilePatchCalls[0].body.delivery_lng - expected.lng) < 1e-6);
+  });
+
+  await test("D0093 cart-add: authoritative dish lookup, allergen block, restaurant-name fallback & missing metadata", async () => {
+    const exactMsg = "Veg Dum Biryani (Regular) Royal Corner 4 · D0093 add this item into cart";
+    const d0093 = DISHES.find((d) => d.id === "D0093");
+    assert.ok(d0093, "D0093 must exist in dataset");
+    assert.equal(d0093.restaurant_id, "R004");
+
+    // 1. Valid veg user with peanut allergy (no tree_nut allergy) and NO open menu (or wrong active restaurant R001)
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const okRes = await callGenie({
+      message: exactMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      activeRestaurantId: "R001",
+      conversationContext: { city: "Hyderabad", activeRestaurantId: "R001", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(okRes.status, 200);
+    assert.ok(dishByIdCalls.includes("D0093"), "Expected authoritative GET /api/dishes/D0093");
+    assert.doesNotMatch(okRes.done.message, /Menu for R001/i);
+    assert.match(okRes.done.message, /Added \*\*1× Veg Dum Biryani \(Regular\)\*\* \(`D0093`\)/i);
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+    assert.equal(okRes.done.context?.activeRestaurantId, "R004");
+    assert.ok(mcpCalls.some((c) => c.name === "add_to_cart" && c.args.dish_id === "D0093"));
+
+    // 2. Tree-nut allergic user: authoritative D0093 (allergens: ["tree_nut"]) is strictly BLOCKED
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["tree_nut"], city: "Hyderabad", budget: 1000 };
+    const blockedRes = await callGenie({
+      message: exactMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["tree_nut"] },
+    });
+    assert.equal(blockedRes.status, 200);
+    assert.match(blockedRes.done.message, /did \*\*not\*\* add/i);
+    assert.match(blockedRes.done.message, /tree_nut/i);
+    assert.equal(mockCart.length, 0);
+    assert.equal(mcpCalls.some((c) => c.name === "add_to_cart"), false);
+
+    // 3. Direct dish endpoint temporarily 503 -> fallback resolves "Royal Corner 4" -> R004 via get_menu
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    mockDishByIdStatus = 503;
+    const fallbackRes = await callGenie({
+      message: exactMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(fallbackRes.status, 200);
+    assert.ok(mcpCalls.some((c) => c.name === "get_menu" && c.args.restaurant_id === "R004"));
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+
+    // 4. Both direct lookup & menu unavailable when restrictions are active -> refuses safely, no hardcoded R001
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    mockDishByIdStatus = 503;
+    mockMenuFailForRest = new Set(["R004"]);
+    const unavailRes = await callGenie({
+      message: exactMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(unavailRes.status, 200);
+    assert.match(unavailRes.done.message, /did \*\*not\*\* add/i);
+    assert.doesNotMatch(unavailRes.done.message, /Menu for R001/i);
+    assert.equal(mockCart.length, 0);
+    assert.equal(mcpCalls.some((c) => c.name === "add_to_cart"), false);
+
+    // 5. Retrieved dish with genuinely missing allergen metadata -> warns transparently, never invents allergens
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const { allergens: _omit, ...d0093NoAllergens } = d0093;
+    void _omit;
+    customDishesByRest.set("R004", [d0093NoAllergens]);
+    const missingMetaRes = await callGenie({
+      message: exactMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(missingMetaRes.status, 200);
+    assert.match(missingMetaRes.done.message, /allergen information is missing/i);
   });
 
   console.log(`\nREGRESSION SUMMARY: ${passed} passed, ${failed} failed`);
