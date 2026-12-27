@@ -5059,9 +5059,12 @@ export async function POST(req: NextRequest) {
         const msg =
           err instanceof Error
             ? err.message
-            : "Unable to reach the Twiggy MCP server at http://localhost:5001/mcp.";
+            : "Unable to reach the Twiggy MCP service.";
+        const alreadyFriendly = /waking up|try again/i.test(msg);
         send("error", {
-          message: `${msg} Ensure both Commerce API (port 5000) and MCP Server (port 5001) are running.`,
+          message: alreadyFriendly
+            ? msg
+            : `${msg} Twiggy services may be waking up or temporarily unavailable — please wait a few seconds and try again.`,
           context: prevContext,
         });
       } finally {

@@ -79,7 +79,7 @@ function HomeContent() {
         setApiError(
           err instanceof Error
             ? err.message
-            : "Could not reach the Twiggy Commerce API at http://localhost:5000."
+            : "Twiggy Commerce API is temporarily unavailable or waking up. Please try again in a few seconds."
         );
         setRestaurants([]);
         setPopularDishes([]);

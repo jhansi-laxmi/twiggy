@@ -103,6 +103,7 @@ const locationHandler = req(path.join(tmpDir, "lib/genie/handlers/locationHandle
 const orderHistoryHandler = req(path.join(tmpDir, "lib/genie/handlers/orderHistoryHandler.js"));
 const clarificationHandler = req(path.join(tmpDir, "lib/genie/handlers/clarificationHandler.js"));
 const restaurantDiscoveryHandler = req(path.join(tmpDir, "lib/genie/handlers/restaurantDiscoveryHandler.js"));
+const mcpClient = req(path.join(tmpDir, "lib/mcpClient.js"));
 const genieSession = req(path.join(tmpDir, "lib/genieSession.js"));
 const genieRoute = req(path.join(tmpDir, "app/api/genie/route.js"));
 
@@ -1861,6 +1862,81 @@ await test("Preview Order button flow: cart_updated after add_to_cart, latest mu
     assert.equal(failPrev.done.preview, null);
     assert.match(failPrev.done.message, /unavailable|503/i);
     assert.equal(mock.toolCalls.filter((c) => c.tool === "place_order").length, 0);
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+await test("Production MCP timeout & bounded retry: configurable MCP_TIMEOUT_MS, read-only retry only, friendly cold-start copy", async () => {
+  // 1. resolveMcpTimeoutMs bounds & defaults (> 8000ms COMMERCE_TIMEOUT_MS)
+  assert.equal(mcpClient.resolveMcpTimeoutMs(undefined), 12000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs(""), 12000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs("invalid"), 12000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs("-500"), 12000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs("1000"), 3000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs("999999"), 45000);
+  assert.equal(mcpClient.resolveMcpTimeoutMs("20000"), 20000);
+
+  // 2. Strict read-only retry allowlist
+  assert.equal(mcpClient.isRetryableMcpTool("search_restaurants"), true);
+  assert.equal(mcpClient.isRetryableMcpTool("get_menu"), true);
+  for (const mutating of ["add_to_cart", "place_order", "cancel_order", "clear_cart", "preview_order"]) {
+    assert.equal(mcpClient.isRetryableMcpTool(mutating), false, `${mutating} must NEVER auto-retry`);
+  }
+
+  const origFetch = global.fetch;
+  try {
+    // 3. search_restaurants retries once on transient HTTP 503 and succeeds
+    let searchAttempts = 0;
+    global.fetch = async () => {
+      searchAttempts += 1;
+      if (searchAttempts === 1) {
+        return new Response("cold start", { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [{ type: "text", text: JSON.stringify({ success: true, restaurants: [] }) }] },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+    const okRes = await mcpClient.callMcpTool("search_restaurants", { city: "Chennai" }, { authToken: "jwt" });
+    assert.equal(searchAttempts, 2);
+    assert.equal(okRes.isError, false);
+
+    // 4. Non-transient HTTP 401 on search_restaurants NEVER retries
+    let authAttempts = 0;
+    global.fetch = async () => {
+      authAttempts += 1;
+      return new Response("Unauthorized", { status: 401 });
+    };
+    await assert.rejects(
+      () => mcpClient.callMcpTool("search_restaurants", {}, { authToken: "bad" }),
+      /HTTP 401/
+    );
+    assert.equal(authAttempts, 1);
+
+    // 5. Mutating tools NEVER retry on TimeoutError or HTTP 503, and error copy has no localhost/ports
+    for (const tool of ["add_to_cart", "place_order", "cancel_order", "clear_cart"]) {
+      let attempts = 0;
+      global.fetch = async () => {
+        attempts += 1;
+        const err = new Error("timed out");
+        err.name = "TimeoutError";
+        throw err;
+      };
+      await assert.rejects(
+        () => mcpClient.callMcpTool(tool, {}, { timeoutMs: 3000, authToken: "jwt" }),
+        (e) => {
+          assert.match(e.message, /waking up/i);
+          assert.doesNotMatch(e.message, /localhost|ports 5000\/5001/i);
+          return true;
+        }
+      );
+      assert.equal(attempts, 1, `${tool} must attempt strictly once on timeout`);
+    }
   } finally {
     global.fetch = origFetch;
   }

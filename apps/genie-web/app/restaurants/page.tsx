@@ -66,7 +66,7 @@ function RestaurantsContent() {
             setError(
               err instanceof Error
                 ? err.message
-                : "Unable to load restaurants from http://localhost:5000."
+                : "Twiggy Commerce API is temporarily unavailable or waking up. Please try again in a few seconds."
             );
             setRestaurants([]);
           }

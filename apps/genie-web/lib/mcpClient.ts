@@ -2,8 +2,45 @@
 // Never imported in client components so server configuration stays off the browser.
 import crypto from "node:crypto";
 
+const DEFAULT_MCP_TIMEOUT_MS = 12_000;
+const MIN_MCP_TIMEOUT_MS = 3_000;
+const MAX_MCP_TIMEOUT_MS = 45_000;
+const MAX_READ_RETRIES = 1;
+const READ_RETRY_BACKOFF_MS = 600;
+
+// Strict allowlist of safe, idempotent read-only catalog tools eligible for bounded retry.
+// Mutating or transactional tools (`add_to_cart`, `place_order`, `cancel_order`, `clear_cart`,
+// `preview_order`) are NEVER retried automatically.
+const RETRYABLE_READ_TOOLS = new Set(["search_restaurants", "get_menu"]);
+
 function getMcpEndpoint(): string {
   return process.env.MCP_SERVER_URL || "http://localhost:5001/mcp";
+}
+
+/**
+ * Resolves the server-only Genie Web → MCP timeout (ms).
+ * Default is 12,000 ms (strictly above MCP's default 8,000 ms COMMERCE_TIMEOUT_MS)
+ * and clamped to [3,000, 45,000] ms so misconfiguration never disables timeouts.
+ */
+export function resolveMcpTimeoutMs(
+  rawEnv: string | undefined = process.env.MCP_TIMEOUT_MS
+): number {
+  if (!rawEnv || !rawEnv.trim()) return DEFAULT_MCP_TIMEOUT_MS;
+  const parsed = Number(rawEnv);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MCP_TIMEOUT_MS;
+  return Math.min(MAX_MCP_TIMEOUT_MS, Math.max(MIN_MCP_TIMEOUT_MS, Math.floor(parsed)));
+}
+
+export function isRetryableMcpTool(name: string): boolean {
+  return RETRYABLE_READ_TOOLS.has(name);
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 interface McpJsonRpcResponse {
@@ -105,7 +142,8 @@ export async function callMcpTool<T = Record<string, unknown>>(
   args: Record<string, unknown>,
   options?: { timeoutMs?: number; authToken?: string }
 ): Promise<McpToolResult<T>> {
-  const timeoutMs = options?.timeoutMs ?? 10000;
+  const timeoutMs = options?.timeoutMs ?? resolveMcpTimeoutMs();
+  const maxAttempts = isRetryableMcpTool(name) ? 1 + MAX_READ_RETRIES : 1;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json, text/event-stream",
@@ -113,40 +151,68 @@ export async function callMcpTool<T = Record<string, unknown>>(
   if (options?.authToken) {
     headers.Authorization = `Bearer ${options.authToken}`;
   }
-  let response: Response;
-  try {
-    response = await fetch(getMcpEndpoint(), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: Date.now(),
-        method: "tools/call",
-        params: {
-          name,
-          arguments: args,
-        },
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    if (err instanceof Error && err.name === "TimeoutError") {
-      throw new Error(
-        `Twiggy MCP / Commerce API timed out after ${Math.round(timeoutMs / 1000)}s while running ${name}. Check MongoDB Atlas connectivity and ports 5000/5001.`
-      );
+  const requestBody = JSON.stringify({
+    jsonrpc: "2.0",
+    id: Date.now(),
+    method: "tools/call",
+    params: {
+      name,
+      arguments: args,
+    },
+  });
+
+  let response: Response | null = null;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const canRetry = attempt < maxAttempts;
+    try {
+      response = await fetch(getMcpEndpoint(), {
+        method: "POST",
+        headers,
+        body: requestBody,
+        cache: "no-store",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.name === "TimeoutError";
+      lastError = isTimeout
+        ? new Error(
+            `Twiggy backend services timed out after ${Math.round(timeoutMs / 1000)}s while running ${name}. They may be waking up from sleep or temporarily unavailable — please try again in a few seconds.`
+          )
+        : new Error(
+            err instanceof Error
+              ? `Unable to reach Twiggy MCP service (${name}): ${err.message}. It may be waking up or temporarily unavailable — please try again in a moment.`
+              : `Unable to reach Twiggy MCP service (${name}). It may be waking up or temporarily unavailable — please try again in a moment.`
+          );
+      if (canRetry) {
+        await sleep(READ_RETRY_BACKOFF_MS * attempt);
+        continue;
+      }
+      throw lastError;
     }
-    throw new Error(
-      err instanceof Error
-        ? `Unable to reach Twiggy MCP server (${name}): ${err.message}`
-        : `Unable to reach Twiggy MCP server (${name}).`
-    );
+
+    if (!response.ok) {
+      const rawErr = await response.text().catch(() => "");
+      if (isTransientHttpStatus(response.status) && canRetry) {
+        await sleep(READ_RETRY_BACKOFF_MS * attempt);
+        continue;
+      }
+      if (isTransientHttpStatus(response.status)) {
+        throw new Error(
+          `Twiggy MCP service is temporarily unavailable (HTTP ${response.status}) — it may be waking up from sleep. Please try again in a few seconds.`
+        );
+      }
+      throw new Error(`MCP server returned HTTP ${response.status}: ${rawErr.slice(0, 200)}`);
+    }
+    break;
+  }
+
+  if (!response) {
+    throw lastError || new Error(`Unable to reach Twiggy MCP service (${name}).`);
   }
 
   const raw = await response.text();
-  if (!response.ok) {
-    throw new Error(`MCP server returned HTTP ${response.status}: ${raw.slice(0, 200)}`);
-  }
 
   const contentType = response.headers.get("content-type") || "";
   const rpc = parseSseOrJson(raw, contentType);
