@@ -7,6 +7,7 @@ import { Navbar } from "./Navbar";
 import { Footer } from "./Footer";
 import { CartDrawer } from "./CartDrawer";
 import { AuthModal } from "./AuthModal";
+import { FloatingGenieWidget } from "./FloatingGenieWidget";
 
 function FooterGate() {
   const pathname = usePathname();
@@ -26,12 +27,15 @@ function ShellInner({ children }: { children: ReactNode }) {
         <FooterGate />
       </Suspense>
       <CartDrawer />
+      <Suspense fallback={null}>
+        <FloatingGenieWidget />
+      </Suspense>
       <AuthModal />
 
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full px-5 py-2.5 text-xs font-semibold shadow-lg transition ${
+          className={`fixed bottom-5 left-1/2 z-[80] -translate-x-1/2 rounded-full px-5 py-2.5 text-xs font-semibold shadow-lg transition ${
             toast.tone === "error"
               ? "bg-[#9F1239] text-white"
               : "bg-[#1C1917] text-white"

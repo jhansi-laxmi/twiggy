@@ -4023,6 +4023,106 @@ async function run() {
     assert.match(missingMetaRes.done.message, /allergen information is missing/i);
   });
 
+  await test("D0093 'order this item' phrasing: explicit ID resolution, safety checks, fallback & non-ID discovery preserved", async () => {
+    const orderMsg = "Veg Dum Biryani (Regular) Royal Corner 4 · D0093 order this item";
+    const d0093 = DISHES.find((d) => d.id === "D0093");
+    assert.ok(d0093, "D0093 must exist in dataset");
+
+    // 1. Exact phrasing resolves D0093 via authoritative Commerce API (never falls through to "dum biryani d0093" search)
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const okRes = await callGenie({
+      message: orderMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      activeRestaurantId: "R001",
+      conversationContext: { city: "Hyderabad", activeRestaurantId: "R001", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(okRes.status, 200);
+    assert.ok(dishByIdCalls.includes("D0093"), "Expected authoritative GET /api/dishes/D0093");
+    assert.doesNotMatch(okRes.done.message, /cannot find|couldn't find dishes matching/i);
+    assert.match(okRes.done.message, /Added \*\*1× Veg Dum Biryani \(Regular\)\*\* \(`D0093`\)/i);
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+    assert.equal(okRes.done.context?.activeRestaurantId, "R004");
+
+    // 2. Allergen guardrail still strictly blocks tree_nut allergic user
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["tree_nut"], city: "Hyderabad", budget: 1000 };
+    const blockedRes = await callGenie({
+      message: orderMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["tree_nut"] },
+    });
+    assert.equal(blockedRes.status, 200);
+    assert.match(blockedRes.done.message, /did \*\*not\*\* add/i);
+    assert.match(blockedRes.done.message, /tree_nut/i);
+    assert.equal(mockCart.length, 0);
+
+    // 3. Direct dish endpoint 503 -> falls back to Royal Corner 4 (R004) menu lookup
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    mockDishByIdStatus = 503;
+    const fallbackRes = await callGenie({
+      message: orderMsg,
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(fallbackRes.status, 200);
+    assert.ok(mcpCalls.some((c) => c.name === "get_menu" && c.args.restaurant_id === "R004"));
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+
+    // 4. Short "order D0093" phrasing also works with explicit dish ID
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const shortRes = await callGenie({
+      message: "order D0093",
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(shortRes.status, 200);
+    assert.ok(dishByIdCalls.includes("D0093"));
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+
+    // 5. Quantity phrasing "Veg Dum Biryani (Regular) Royal Corner 4 · D0093 order 2 of this" adds qty 2
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const qtyRes = await callGenie({
+      message: "Veg Dum Biryani (Regular) Royal Corner 4 · D0093 order 2 of this",
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(qtyRes.status, 200);
+    assert.equal(mockCart.length, 1);
+    assert.equal(mockCart[0].dish_id, "D0093");
+    assert.equal(mockCart[0].quantity, 2);
+
+    // 6. General discovery phrasing with "order" and NO dish ID stays discovery (never adds blindly)
+    resetMocks();
+    mockUserProfile = { id: "u1", diet: "veg", allergens: ["peanut"], city: "Hyderabad", budget: 1000 };
+    const discRes = await callGenie({
+      message: "Order something spicy under ₹300, no peanuts, I am vegetarian",
+      userId: "u1",
+      city: "Hyderabad",
+      deliveryAddress: "",
+      conversationContext: { city: "Hyderabad", wantsVeg: true, excludedAllergens: ["peanut"] },
+    });
+    assert.equal(discRes.status, 200);
+    assert.equal(mockCart.length, 0);
+    assert.equal(mcpCalls.some((c) => c.name === "add_to_cart"), false);
+  });
+
   console.log(`\nREGRESSION SUMMARY: ${passed} passed, ${failed} failed`);
   globalThis.fetch = origFetch;
   fs.rmSync(tmpDir, { recursive: true, force: true });

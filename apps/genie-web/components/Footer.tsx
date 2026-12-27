@@ -3,7 +3,7 @@ import Link from "next/link";
 export function Footer() {
   return (
     <footer className="mt-20 border-t border-[#E7E2D8] bg-[#F3F0EA]">
-      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl px-4 pb-32 pt-14 sm:px-6 sm:pb-24 lg:px-8">
         <div className="grid gap-10 md:grid-cols-4">
           <div className="md:col-span-2">
             <p className="font-editorial text-2xl font-semibold text-[#1C1917]">

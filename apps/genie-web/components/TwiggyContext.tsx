@@ -99,6 +99,8 @@ interface TwiggyContextValue {
   cartTotal: number;
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
+  genieOpen: boolean;
+  setGenieOpen: (open: boolean) => void;
   preview: OrderPreview | null;
   setPreview: (p: OrderPreview | null) => void;
   orders: Order[];
@@ -137,7 +139,18 @@ export function TwiggyProvider({ children }: { children: ReactNode }) {
   const [coordsError, setCoordsError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [cart, setCart] = useState<Cart>({ user_id: "", items: [] });
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpenState] = useState(false);
+  const [genieOpen, setGenieOpenState] = useState(false);
+
+  const setCartOpen = useCallback((open: boolean) => {
+    if (open) setGenieOpenState(false);
+    setCartOpenState(open);
+  }, []);
+
+  const setGenieOpen = useCallback((open: boolean) => {
+    if (open) setCartOpenState(false);
+    setGenieOpenState(open);
+  }, []);
   const [preview, setPreview] = useState<OrderPreview | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [busy, setBusy] = useState(false);
@@ -667,6 +680,8 @@ export function TwiggyProvider({ children }: { children: ReactNode }) {
         cartTotal,
         cartOpen,
         setCartOpen,
+        genieOpen,
+        setGenieOpen,
         preview,
         setPreview,
         orders,

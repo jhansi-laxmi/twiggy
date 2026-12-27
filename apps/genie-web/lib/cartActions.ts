@@ -244,17 +244,22 @@ export function classifyCartAction(rawMessage: string): CartActionIntent {
     }
   }
 
-  if (/\badd\b/i.test(lower)) {
-    const explicitDishId = extractDishId(trimmed);
+  const explicitDishId = extractDishId(trimmed);
+  const isOrderExplicitDish =
+    Boolean(explicitDishId) &&
+    /\border\b/i.test(lower) &&
+    !/\b(?:status|history|details?|receipt|summary)\b/i.test(lower);
+
+  if (/\badd\b/i.test(lower) || isOrderExplicitDish) {
     const ordinalRaw = hasOrdinalPhrase(trimmed) ? trimmed : undefined;
-    // Parse explicit leading quantity ("add 2 paneer biryani", "add 100 dosas", "add two D0001", "qty 3")
+    // Parse explicit leading quantity ("add 2 paneer biryani", "add 100 dosas", "add two D0001", "order 2 D0093", "qty 3")
     const qtyMatch =
       trimmed.match(
-        /\badd\s+(-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s*(?:x|×|of|plates?|bowls?|pcs?|pieces?|items?)?\b(?!\s*(?:st|nd|rd|th)\b)/i
+        /\b(?:add|order)\s+(-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s*(?:x|×|of|plates?|bowls?|pcs?|pieces?|items?)?\b(?!\s*(?:st|nd|rd|th)\b)/i
       ) ||
       // Support Hindi/Hinglish SOV order after translation: "2 dosa add", "3 biryani add to my cart"
       trimmed.match(
-        /\b(-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s+[a-z][a-z\s]{1,30}?\s+add\b/i
+        /\b(-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s+[a-z][a-z\s]{1,30}?\s+(?:add|order)\b/i
       ) ||
       trimmed.match(/\bD\d{4}\s*(?:x|×|\*)\s*(\d{1,3})\b/i) ||
       trimmed.match(/\b(?:qty|quantity)\s*[:=]?\s*(\d{1,3})\b/i);
@@ -262,13 +267,13 @@ export function classifyCartAction(rawMessage: string): CartActionIntent {
     const quantity = qtyVal !== null ? qtyVal : 1;
     const cleaned = trimmed
       .replace(
-        /\badd\s+(?:-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s*(?:x|×|of|plates?|bowls?|pcs?|pieces?|items?)?\b/i,
+        /\b(?:add|order)\s+(?:-?\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|fifteen|twenty)\s*(?:x|×|of|plates?|bowls?|pcs?|pieces?|items?)?\b/i,
         " "
       )
       .replace(/\bD\d{4}\s*(?:x|×|\*)\s*\d{1,3}\b/gi, " ")
       .replace(/\b(?:qty|quantity)\s*[:=]?\s*\d{1,3}\b/gi, " ");
     const cleanedQuery = cleanTargetQuery(cleaned);
-    if (isFavoritePlaceholderQuery(cleanedQuery)) {
+    if (!explicitDishId && isFavoritePlaceholderQuery(cleanedQuery)) {
       return { type: "none" };
     }
     return {
